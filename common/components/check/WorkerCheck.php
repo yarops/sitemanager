@@ -9,8 +9,11 @@ use yii\queue\JobInterface;
 
 class WorkerCheck implements JobInterface
 {
+    private const RETRY_DELAY_SECONDS = 30;
+
     public $item_id;
     public $url;
+    public bool $isRetry = false;
 
 
     /**
@@ -58,6 +61,28 @@ class WorkerCheck implements JobInterface
 
             if (!$item->refresh() || !$item->canMonitor()) {
                 return;
+            }
+
+            if (
+                !$this->isRetry
+                && $checkResult['status'] === '000'
+                && stripos($checkResult['error'] ?? '', 'timed out') !== false
+            ) {
+                \Yii::warning("WorkerCheck: Timeout for {$item->domain} after {$responseTime}ms: {$checkResult['error']}", 'queue');
+
+                try {
+                    $retryId = $queue->delay(self::RETRY_DELAY_SECONDS)->push(new self([
+                        'item_id' => $this->item_id,
+                        'url' => $this->url,
+                        'isRetry' => true,
+                    ]));
+                    if ($retryId !== null) {
+                        return;
+                    }
+                    \Yii::error("WorkerCheck: Queue did not schedule a retry for {$item->domain}", 'queue');
+                } catch (\Exception $e) {
+                    \Yii::error("WorkerCheck: Failed to schedule a retry for {$item->domain}: " . $e->getMessage(), 'queue');
+                }
             }
 
             // Save check result.
@@ -158,6 +183,7 @@ class WorkerCheck implements JobInterface
             ]
         ]);
 
+        error_clear_last();
         $headers = @get_headers($url, 1, $context);
 
         if ($headers === false) {
