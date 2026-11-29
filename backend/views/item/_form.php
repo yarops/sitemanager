@@ -194,7 +194,6 @@ JS);
                 </div>
             </div>
         </div>
-        <p class="help-block">Для демо-сайтов настройки применятся после публикации.</p>
 
         <div class="row">
             <div class="col-sm-4">
